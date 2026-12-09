@@ -67,7 +67,7 @@ dialog .df{padding:12px 20px;border-top:1px solid var(--line);display:flex;justi
 <dialog id="dlg"><div class="dh" id="dlgT"></div><div class="db" id="dlgB"></div><div class="df"><button id="dlgNo">Cancel</button><button class="primary" id="dlgYes">OK</button></div></dialog>
 <div id="toast" role="status"></div>
 <div id="print"></div>
-<input type="file" id="jsonfile" accept=".json,application/json" hidden><input type="file" id="csvfile" accept=".csv,text/csv" hidden>
+<input type="file" id="jsonfile" accept=".json,application/json" hidden><input type="file" id="csvfile" accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 
 <script>
 'use strict';
@@ -115,7 +115,7 @@ function sanitize(x){
   if(!x.bills||typeof x.bills!=='object')throw Error('Monthly bills are invalid');
   for(const b of Object.values(x.bills)){b.amounts ||= {};b.notes=String(b.notes||'');if(!Object.values(b.amounts).every(isInt))throw Error('A bill amount is invalid')}
   if(!Array.isArray(x.payments)||!x.payments.every(p=>p&&isInt(p.amount)&&typeof p.id==='string'&&typeof p.member==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(p.date)))throw Error('Payments are invalid');
-  x.payments.forEach(p=>{p.mode ||= 'month';p.month ||= p.date.slice(0,7);p.targets=Array.isArray(p.targets)?p.targets:[];p.note=String(p.note||'')});
+  x.payments.forEach(p=>{p.mode ||= 'month';p.month ||= p.date.slice(0,7);p.targets=Array.isArray(p.targets)?p.targets:[];p.note=String(p.note||'');p.method=String(p.method||'')});
   x.billTypes.forEach(t=>{t.start ||= '2020-01';t.end ||= ''});
   x.opening=x.opening&&typeof x.opening==='object'?x.opening:{};x.activity=Array.isArray(x.activity)?x.activity:[];
   x.members.forEach(m=>{m.me=!!m.me||undefined});x.dueDay=Math.min(28,Math.max(1,+x.dueDay||15));x.light=!!x.light;x.version=2;
@@ -231,12 +231,13 @@ payments(){
   <label>Apply to<select name="mode" id="mode"><option value="auto">Oldest outstanding first</option><option value="selected">Specific months</option></select></label>
   <label>Amount (€)<input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required style="width:120px"></label>
   <label>Payment date<input name="date" type="date" value="${today()}" max="${today()}" required></label>
-  <label style="flex:1;min-width:160px">Note<input name="note" placeholder="e.g. Revolut"></label>
+  <label>Method<input name="method" list="methods" placeholder="Revolut" style="width:140px"></label><datalist id="methods"><option>Revolut</option><option>Cash</option><option>Bank transfer</option></datalist>
+  <label style="flex:1;min-width:160px">Note<input name="note"></label>
   <button class="primary">Record</button>
   <div id="targets" class="allocation" hidden></div>
   <p class="muted" style="margin:0;width:100%" id="payhint"></p></form></div>
-  <div class="card"><h2>Payment history</h2><div class="scroll"><table><thead><tr><th>Date</th><th>Member</th><th>Applied to</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody>
-  ${rows.map(p=>{const m=member(p.member);return `<tr><td>${esc(p.date)}</td><td>${esc(mName(p.member))}</td><td>${m?(ledger(m).details[p.id]||[]).map(([k,n])=>(k==='Credit'?'Credit':monthName(k))+' · '+money(n)).join('<br>'):''}</td><td>${money(p.amount)}</td><td style="white-space:normal;min-width:220px">${esc(p.note)}</td><td><button class="sm" data-receipt="${esc(p.id)}">Receipt</button> <button class="sm danger" data-delete="${esc(p.id)}">Delete</button></td></tr>`}).join('')||`<tr><td colspan="6" class="muted">No payments in ${year} yet.</td></tr>`}
+  <div class="card"><h2>Payment history</h2><div class="scroll"><table><thead><tr><th>Date</th><th>Member</th><th>Applied to</th><th>Amount</th><th>Method · note</th><th></th></tr></thead><tbody>
+  ${rows.map(p=>{const m=member(p.member);return `<tr><td>${esc(p.date)}</td><td>${esc(mName(p.member))}</td><td>${m?(ledger(m).details[p.id]||[]).map(([k,n])=>(k==='Credit'?'Credit':monthName(k))+' · '+money(n)).join('<br>'):''}</td><td>${money(p.amount)}</td><td style="white-space:normal;min-width:220px">${esc([p.method,p.note].filter(Boolean).join(' · '))}</td><td><button class="sm" data-receipt="${esc(p.id)}">Receipt</button> <button class="sm danger" data-delete="${esc(p.id)}">Delete</button></td></tr>`}).join('')||`<tr><td colspan="6" class="muted">No payments in ${year} yet.</td></tr>`}
   </tbody></table></div></div>`;
 },
 members(){return `<h1>Members</h1>${people().map(m=>{const op=Object.entries(s.opening[m.id]||{}).filter(([,v])=>v);return `<section class="card"><h2>${esc(m.name)}</h2>
@@ -265,8 +266,8 @@ setup(){return `<h1>Settings</h1>
   <div class="card"><h2>Due date</h2><form class="row" id="dueform"><label>Bills are due on day (1–28)<input name="dueDay" type="number" min="1" max="28" value="${s.dueDay}" required></label><button class="primary">Save</button></form></div>
   <div class="card"><h2>Data</h2><p class="muted">Everything lives in this browser only. Clearing browser data deletes it, so back up regularly. Use a backup to move data to another device.</p>
   <div class="toolbar"><button id="backup">⬇ Download backup</button><button id="copybackup">📋 Copy backup</button><button id="restore">⬆ Restore from file</button><button id="pasterestore">Restore from pasted text</button></div>
-  <div class="toolbar"><button id="csv">Export ${year} CSV</button><button id="importcsv">Import monthly CSV</button></div>
-  <p class="muted">CSV import columns: <code>Month</code> (YYYY-MM), one column per bill name (${s.billTypes.map(t=>esc(t.name)).join(', ')}), optional <code>Notes</code>.</p></div>`}
+  <h3 style="margin-top:8px">Spreadsheet</h3><p class="muted">Download a year as an Excel file with a <b>Bills</b> tab and a <b>Payments</b> tab, edit it in Excel or Google Sheets, then import it back. Importing replaces that year's payments with the ones in the file.</p>
+  <div class="toolbar"><button id="xlsxout">⬇ Export ${year} spreadsheet</button><button id="importcsv">⬆ Import spreadsheet</button><button id="csv">Export ${year} CSV</button></div></div>`}
 };
 function debtTable(m){const d=debts(m);return d.length?`<div class="scroll"><table><thead><tr><th>Month</th><th>Due date</th><th>Balance</th><th>Status</th></tr></thead><tbody>${d.map(x=>`<tr><td>${monthName(x.k)}</td><td>${deadline(x.k).split('-').reverse().join('/')}</td><td>${money(x.n)}</td><td class="${x.days>0?'bad':''}">${x.days>0?x.days+' days overdue':'Not yet late'}</td></tr>`).join('')}</tbody></table></div>`:'<p class="good">Nothing outstanding. ✓</p>'}
 
@@ -295,7 +296,7 @@ document.addEventListener('click',async e=>{
     if(await ask('Record payment?',`<p>${esc(m.name)} paid <b>${money(o)}</b> for ${monthName(k)}, today.</p>`,'Record')){s.payments.push({id:uid(),member:id,month:k,mode:'selected',targets:[k],amount:o,date:today(),note:'Marked as paid'});commit(`${m.name} paid ${money(o)} for ${monthName(k)}`);toast('Payment recorded')}return}
   if(d.remind){copyText(reminder(member(d.remind)),'Reminder');return}
   if(d.delete){const p=s.payments.find(p=>p.id===d.delete);if(p&&await ask('Delete payment?',`<p>${money(p.amount)} from ${esc(mName(p.member))} on ${esc(p.date)}. Balances will be recalculated.</p>`,'Delete')){s.payments=s.payments.filter(x=>x!==p);commit(`Deleted ${mName(p.member)}'s ${money(p.amount)} payment of ${p.date}`)}return}
-  if(d.receipt){const p=s.payments.find(p=>p.id===d.receipt),m=member(p.member);printDoc('Payment receipt',`<p>Received from ${esc(mName(p.member))} on ${esc(p.date)}</p><h2>${money(p.amount)}</h2>${p.note?`<p>${esc(p.note)}</p>`:''}<p>Reference: ${esc(p.id)}</p>${m?(ledger(m).details[p.id]||[]).map(([k,n])=>`<p>${k==='Credit'?'Credit':monthName(k)}: ${money(n)}</p>`).join(''):''}`);return}
+  if(d.receipt){const p=s.payments.find(p=>p.id===d.receipt),m=member(p.member);printDoc('Payment receipt',`<p>Received from ${esc(mName(p.member))} on ${esc(p.date)}</p><h2>${money(p.amount)}</h2>${p.method||p.note?`<p>${esc([p.method,p.note].filter(Boolean).join(' · '))}</p>`:''}<p>Reference: ${esc(p.id)}</p>${m?(ledger(m).details[p.id]||[]).map(([k,n])=>`<p>${k==='Credit'?'Credit':monthName(k)}: ${money(n)}</p>`).join(''):''}`);return}
   if(d.statement){const m=member(d.statement);printDoc('Account statement: '+m.name,`<p>Outstanding: ${money(outstanding(m))} · Credit: ${money(ledger(m).credits)}</p>${debtTable(m)}<h3>Payment history</h3><table><tr><th>Date</th><th>Amount</th><th>Note</th></tr>${s.payments.filter(p=>p.member===m.id).sort((a,b)=>a.date.localeCompare(b.date)).map(p=>`<tr><td>${esc(p.date)}</td><td>${money(p.amount)}</td><td>${esc(p.note)}</td></tr>`).join('')}</table>`);return}
   if(d.rmopen){const[id,k]=d.rmopen.split('|');delete s.opening[id][k];commit(`Removed ${mName(id)}'s opening balance for ${monthName(k)}`);return}
   if(d.fill){if(await ask(`Reset ${d.fill}?`,'<p>Every month this year goes back to the default bill amounts. Notes and payments are kept.</p>','Reset')){KEYS.filter(k=>k.startsWith(d.fill+'-')).forEach(k=>{if(s.bills[k])s.bills[k].amounts={}});commit(`Reset ${d.fill} bills to defaults`)}return}
@@ -311,6 +312,7 @@ document.addEventListener('click',async e=>{
   if(b.id==='restore')return $('jsonfile').click();
   if(b.id==='pasterestore'){if(await ask('Restore from text','<p class="muted">Paste a backup from Household Hub (old or new version).</p><textarea id="pasted"></textarea>','Restore'))restore($('pasted').value);return}
   if(b.id==='importcsv')return $('csvfile').click();
+  if(b.id==='xlsxout')return exportSheet().catch(err=>ask('Export failed',`<p>${esc(err.message)}</p>`,'OK',false));
   if(b.id==='csv'){const yk=KEYS.filter(k=>k.startsWith(year+'-'));const rows=[['Month',...s.billTypes.map(t=>t.name),...people().flatMap(m=>[m.name+' charge',m.name+' paid',m.name+' balance']),'Notes'],
       ...yk.map(k=>[k,...s.billTypes.map(t=>amount(t,k)/100),...people().flatMap(m=>[memberCharge(k,m)/100,paidFor(k,m)/100,owedFor(k,m)/100]),s.bills[k]?.notes||''])];
     return download(`household-${year}.csv`,rows.map(r=>r.map(x=>'"'+String(x).replace(/^[=+@-](?=\D)/,"'$&").replace(/"/g,'""')+'"').join(',')).join('\n'),'text/csv')}
@@ -330,10 +332,89 @@ document.addEventListener('submit',e=>{
   e.preventDefault();const f=e.target,x=Object.fromEntries(new FormData(f));
   if(f.id==='pay'){const amt=toCents(x.amount),targets=new FormData(f).getAll('target').sort(),m=member(x.member);
     if(!(amt>0))return toast('Enter an amount');if(x.mode==='selected'&&!targets.length)return toast('Tick at least one month');if(x.date>today())return toast("Payment date can't be in the future");
-    s.payments.push({id:uid(),member:m.id,month:x.date.slice(0,7),mode:x.mode,targets,amount:amt,date:x.date,note:x.note.trim()});payFor=m.id;commit(`${m.name} paid ${money(amt)}`);toast('Payment recorded')}
+    s.payments.push({id:uid(),member:m.id,month:x.date.slice(0,7),mode:x.mode,targets,amount:amt,date:x.date,method:x.method.trim(),note:x.note.trim()});payFor=m.id;commit(`${m.name} paid ${money(amt)}`);toast('Payment recorded')}
   if(f.dataset.opening){const v=toCents(x.amount);if(!isInt(v)||!x.month)return toast('Enter a month and amount');(s.opening[f.dataset.opening] ||= {})[x.month]=v;commit(`Opening balance for ${mName(f.dataset.opening)}: ${money(v)} in ${monthName(x.month)}`)}
   if(f.id==='dueform'){s.dueDay=Math.min(28,Math.max(1,+x.dueDay||15));commit('Due day set to '+s.dueDay);toast('Saved')}
 });
+/* ---------- spreadsheet (.xlsx) import / export ---------- */
+let XL=null;
+function loadXLSX(){return XL?Promise.resolve(XL):new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  sc.onload=()=>res(XL=window.XLSX);sc.onerror=()=>rej(Error('Could not load the spreadsheet reader. Check your internet connection and try again.'));document.head.appendChild(sc)})}
+const norm=h=>String(h??'').toLowerCase().replace(/\(.*?\)/g,'').replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim();
+const monthIdx=v=>{if(typeof v==='number')return v>=1&&v<=12?v-1:-1;const t=String(v||'').replace(/[^a-z]/gi,'').toLowerCase();return t.length<3?-1:MONTHS.findIndex(m=>m.toLowerCase().startsWith(t.slice(0,3)))};
+const cellCents=v=>typeof v==='number'?Math.round(v*100):String(v).trim()===''?null:toCents(v);
+function cellDate(v,X){
+  let y,m,d;
+  if(typeof v==='number'){const p=X.SSF.parse_date_code(v);if(!p)return null;y=p.y;m=p.m;d=p.d}
+  else{const t=String(v||'').trim();let r;
+    if(r=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))[y,m,d]=[+r[1],+r[2],+r[3]];
+    else if(r=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/))[d,m,y]=[+r[1],+r[2],+r[3]]; // typed text dates are read as day/month/year
+    else return null}
+  const dt=new Date(Date.UTC(y,m-1,d));return dt.getUTCMonth()===m-1&&dt.getUTCDate()===d&&y>=2020&&y<=2040?`${y}-${pad(m)}-${pad(d)}`:null;
+}
+function tableOf(X,wb,want,key){
+  const name=wb.SheetNames.find(n=>norm(n).includes(want));if(!name)return null;
+  const rows=X.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:''});
+  const hi=rows.findIndex((r,i)=>i<10&&r.some(c=>norm(c)===key));if(hi<0)throw Error(`The ${name} tab has no "${key}" column header.`);
+  return {name,head:rows[hi].map(norm),rows:rows.slice(hi+1).map((r,i)=>({r,line:hi+i+2}))};
+}
+async function importSheet(file){
+  const X=await loadXLSX(),wb=X.read(await file.arrayBuffer(),{type:'array'});
+  const B=tableOf(X,wb,'bill','month'),P=tableOf(X,wb,'payment','date');
+  if(!B&&!P)throw Error('No "Bills" or "Payments" tab found in this file.');
+  const errs=[],bills={},pays=[],warn=[];
+  if(B){
+    const yi=B.head.indexOf('year'),mi=B.head.indexOf('month'),ni=B.head.indexOf('notes');
+    const cols=s.billTypes.map(t=>{const n=norm(t.name),e=B.head.indexOf(n);return [t,e>=0?e:B.head.findIndex(h=>h.startsWith(n+' '))]}).filter(([,i])=>i>=0); // "Bins" also matches "Bins (€) per person"
+    const unknown=B.head.filter((h,i)=>h&&![yi,mi,ni,...cols.map(c=>c[1])].includes(i)&&!/total|paid|owed|balance|settled|charge|collect/.test(h));
+    if(unknown.length)warn.push(`Ignored columns: ${unknown.join(', ')}. Add a bill with that name in Settings first if you want them.`);
+    for(const{r,line}of B.rows){
+      if(!r.some(c=>String(c).trim()!==''))continue;
+      let k=null;const mv=r[mi];
+      if(/^\d{4}-\d{2}$/.test(String(mv).trim()))k=String(mv).trim();
+      else{const i=monthIdx(mv),y=+r[yi];if(i<0){if(/total/i.test(String(mv)))continue;errs.push(`${B.name} row ${line}: "${mv}" isn't a month`);continue}
+        if(!(y>=2020&&y<=2040)){errs.push(`${B.name} row ${line}: year "${r[yi]}" is missing or invalid`);continue}k=mk(y,i)}
+      const amounts={};for(const[t,i]of cols){const v=cellCents(r[i]);if(v===null)continue;if(!isInt(v)){errs.push(`${B.name} row ${line}: ${t.name} amount "${r[i]}" isn't valid`);continue}amounts[t.id]=v}
+      bills[k]={amounts,notes:ni>=0?String(r[ni]??'').trim():null};
+    }
+  }
+  if(P){
+    const ix=n=>P.head.findIndex(h=>n.includes(h));
+    const di=ix(['date']),wi=ix(['member','payer','who','name']),ai=ix(['amount']),bm=ix(['bill month','for month','month','month bill relates to']),by=ix(['bill year','for year','year']),me=ix(['method']),no=ix(['note','notes']);
+    if(wi<0||ai<0)errs.push(`${P.name}: needs Member and Amount columns`);
+    else for(const{r,line}of P.rows){
+      if(!r.some(c=>String(c).trim()!==''))continue;
+      const date=cellDate(r[di],X),who=people().find(m=>norm(m.name)===norm(r[wi])),amt=cellCents(r[ai]);
+      if(!date){errs.push(`${P.name} row ${line}: date "${r[di]}" isn't valid (use a real date, or type it as 31/12/2026)`);continue}
+      if(!who){errs.push(`${P.name} row ${line}: "${r[wi]}" isn't a household member. Check the spelling or add them in Settings.`);continue}
+      if(!(amt>0)){errs.push(`${P.name} row ${line}: amount "${r[ai]}" isn't valid`);continue}
+      let target=null;const mi2=bm>=0?monthIdx(r[bm]):-1;
+      if(bm>=0&&String(r[bm]).trim()!==''&&mi2<0){errs.push(`${P.name} row ${line}: bill month "${r[bm]}" isn't a month`);continue}
+      if(mi2>=0){const y=by>=0&&+r[by]?+r[by]:+date.slice(0,4);target=mk(y,mi2)}
+      pays.push({id:uid(),member:who.id,month:target||date.slice(0,7),mode:target?'selected':'auto',targets:target?[target]:[],amount:amt,date,method:me>=0?String(r[me]??'').trim():'',note:no>=0?String(r[no]??'').trim():''});
+    }
+  }
+  if(errs.length)return ask('Nothing imported. Please fix these first',`<ul>${errs.slice(0,15).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>${errs.length>15?`<p>…and ${errs.length-15} more.</p>`:''}`,'OK',false);
+  const years=[...new Set(pays.map(p=>p.date.slice(0,4)))].sort(),old=P?s.payments.filter(p=>years.includes(p.date.slice(0,4))):[];
+  const bYears=[...new Set(Object.keys(bills).map(k=>k.slice(0,4)))].sort();
+  const lines=[];
+  if(B)lines.push(`<b>Bills:</b> update ${Object.keys(bills).length} month${Object.keys(bills).length===1?'':'s'}${bYears.length?' in '+bYears.join(', '):''}.`);
+  if(P)lines.push(years.length?`<b>Payments:</b> replace the ${old.length} payment${old.length===1?'':'s'} dated ${years.join(', ')} with the ${pays.length} in the file (total ${money(pays.reduce((a,p)=>a+p.amount,0))}).`:'<b>Payments:</b> the Payments tab is empty, so payments are left as they are.');
+  if(!await ask('Import spreadsheet?',lines.map(l=>`<p>${l}</p>`).join('')+warn.map(w=>`<p class="muted">${esc(w)}</p>`).join(''),'Import'))return;
+  for(const[k,c]of Object.entries(bills)){const b=s.bills[k] ||= {amounts:{},notes:''};Object.assign(b.amounts,c.amounts);if(c.notes!=null)b.notes=c.notes}
+  if(years.length)s.payments=s.payments.filter(p=>!years.includes(p.date.slice(0,4))).concat(pays);
+  commit(`Imported spreadsheet ${file.name}`);toast('Spreadsheet imported');
+}
+async function exportSheet(){
+  const X=await loadXLSX(),yk=KEYS.filter(k=>k.startsWith(year+'-'));
+  const bills=[['Year','Month',...s.billTypes.map(t=>`${t.name} (€)`),'Notes'],...yk.map((k,i)=>[year,MONTHS[i],...s.billTypes.map(t=>amount(t,k)/100),s.bills[k]?.notes||''])];
+  const pays=[['Date','Member','Amount (€)','Bill month','Bill year','Method','Note'],...s.payments.filter(p=>p.date.startsWith(year+'-')).sort((a,b)=>a.date.localeCompare(b.date))
+    .map(p=>{const t=p.mode==='auto'?'':(p.targets[0]||p.month);return [p.date,mName(p.member),p.amount/100,t?MONTHS[+t.slice(5,7)-1]:'',t?+t.slice(0,4):'',p.method||'',p.note||'']})];
+  const wb=X.utils.book_new(),bs=X.utils.aoa_to_sheet(bills),ps=X.utils.aoa_to_sheet(pays);
+  bs['!cols']=[{wch:6},{wch:11},...s.billTypes.map(()=>({wch:11})),{wch:30}];ps['!cols']=[{wch:11},{wch:12},{wch:11},{wch:11},{wch:9},{wch:12},{wch:44}];
+  X.utils.book_append_sheet(wb,bs,'Bills');X.utils.book_append_sheet(wb,ps,'Payments');
+  try{X.writeFile(wb,`household-${year}.xlsx`)}catch(e){toast('Download blocked here')}
+}
 async function restore(text){
   let x;try{x=fromAny(JSON.parse(text))}catch(err){return ask('Invalid backup',`<p>${esc(err.message||'That file is not a Household Hub backup.')}</p>`,'OK',false)}
   if(await ask('Replace all data?',`<p>This replaces everything in this browser with the backup (${x.members.length} members, ${x.payments.length} payments).</p>`,'Replace')){s=x;commit('Restored from backup');toast('Backup restored')}
@@ -341,6 +422,7 @@ async function restore(text){
 $('jsonfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)restore(await f.text())};
 function parseCSV(t){const rows=[];let r=[],v='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(c==='"'){if(q&&t[i+1]==='"'){v+='"';i++}else q=!q}else if(!q&&(c===','||c==='\n')){r.push(v);v='';if(c==='\n'){rows.push(r);r=[]}}else if(c!=='\r'||q)v+=c}if(q)throw Error('Unclosed quote in CSV');if(v||r.length){r.push(v);rows.push(r)}return rows}
 $('csvfile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;
+  if(!/\.csv$/i.test(file.name))return importSheet(file).catch(err=>ask('Import failed',`<p>${esc(err.message)}</p>`,'OK',false));
   try{const rows=parseCSV((await file.text()).replace(/^﻿/,'')),head=rows.shift().map(x=>x.trim().toLowerCase()),mi=head.indexOf('month'),ni=head.indexOf('notes');
     if(mi<0)throw Error('No "Month" column found');
     const cols=s.billTypes.map(t=>[t,head.findIndex(h=>h===t.name.toLowerCase()||h.startsWith(t.name.toLowerCase()+' '))]).filter(([,i])=>i>=0);
