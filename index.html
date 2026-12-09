@@ -1,360 +1,269 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Household Hub</title>
-<meta name="claude:search" content="Household Hub is a shared household bills tracker that runs entirely in the browser with no server. Housemates' monthly charges such as bins and electricity are split per person or shared, payments are logged and allocated to the oldest debt, and overdue balances, credits, statements and reminders are shown. Dark red-accented dashboard with a sidebar, like a split-the-bills or house-share expenses app.">
-<style>
-/* Plan: ChatGPT's Household Hub look (dark, red accent, sidebar) kept; gold = editable cells */
-:root{color-scheme:dark;--bg:#0b0b0d;--panel:#18181a;--panel2:#202023;--line:#2c2c30;--text:#f4f4f5;--muted:#a1a1aa;--accent:#dc2626;--good:#4ade80;--bad:#f87171;--warn:#fbbf24;--gold:#e6b450}
-body.light{color-scheme:light;--bg:#eef1f4;--panel:#fff;--panel2:#f4f6f8;--line:#d9dee4;--text:#172536;--muted:#52647a;--accent:#b91c1c;--good:#087c60;--bad:#c62828;--warn:#a16207;--gold:#9a6a00}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
-h1,h2,h3,p{margin:0 0 12px}small,.muted{color:var(--muted)}
-button,input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--panel);color:var(--text)}button{cursor:pointer}button:hover{filter:brightness(1.15)}
-.primary,button.active{background:var(--accent);color:#fff;border-color:transparent;font-weight:700}.danger{color:var(--bad)}.sm{padding:4px 9px;font-size:13px}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-</style>
-</head>
-<body>
-
-<style>
-header{position:sticky;top:0;z-index:5;height:64px;padding:12px 24px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
-header h2{margin:0}header small{font-size:11px}
-nav{position:fixed;top:64px;bottom:0;left:0;width:230px;padding:24px 12px;display:flex;flex-direction:column;gap:4px;background:var(--bg);border-right:1px solid var(--line)}
-nav button{text-align:left;background:transparent;border:0}nav button.active{background:var(--panel);color:#ef5350}
-main{max-width:1450px;margin-left:230px;padding:30px clamp(20px,4vw,64px)}
-footer{margin-left:230px;padding:20px;text-align:center;color:var(--muted)}
-.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
-@media(max-width:750px){header{position:static;padding:12px 16px}nav{position:static;width:auto;flex-direction:row;overflow:auto;border:0;padding:12px 16px 0}nav button{white-space:nowrap}main,footer{margin-left:0}main{padding:16px}}
-</style>
-<header><div><h2>⌂ Household Hub</h2><small>Shared expenses · Private browser storage</small></div><button id="theme">◐ Theme</button></header>
-<nav id="nav"></nav>
-<main>
-  <div class="toolbar"><button id="prev" aria-label="Previous year">←</button><select id="year" aria-label="Year"></select><button id="next" aria-label="Next year">→</button><span class="muted" id="asof"></span></div>
-
-<style>
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-bottom:24px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}.grid .card{margin:0;border-bottom:2px solid #444}.grid .card.ok{border-bottom-color:var(--good)}.grid .card.no{border-bottom-color:var(--bad)}
-.amount{font-size:30px;font-weight:750;margin:8px 0;font-variant-numeric:tabular-nums}.good{color:var(--good)}.bad{color:var(--bad)}
-.banner{background:linear-gradient(110deg,#b91c1c,#450a0a);color:#fff;padding:22px;border-radius:10px;margin-bottom:24px}.banner p{margin:0;color:#fee2e2}
-.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
-td,th{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-size:12px;text-transform:uppercase}
-tr.future td{opacity:.5}tr.now td:first-child{box-shadow:inset 3px 0 var(--accent)}tfoot td{font-weight:700}
-input.amt{width:92px;text-align:right;color:var(--gold);font-weight:600;background:transparent;border-color:transparent;padding:5px 7px}input.amt:hover,input.amt:focus{border-color:var(--gold);background:var(--panel2);outline:none}
-input.note{width:170px;background:transparent;border-color:transparent;padding:5px 7px}input.note:focus{border-color:var(--line);background:var(--panel2);outline:none}
-.chip{display:inline-block;border:0;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;margin-left:6px}
-.chip.paid{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good)}.chip.owed{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn);cursor:pointer}
-.chip.overdue{background:color-mix(in srgb,var(--bad) 20%,transparent);color:var(--bad);cursor:pointer}.chip.upcoming,.chip.none{background:var(--panel2);color:var(--muted)}
-form.row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}label{display:grid;gap:6px;color:var(--muted);font-size:13px}
-.allocation{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px;width:100%}.allocation label{display:flex;align-items:center;gap:8px;color:var(--text);font-size:14px}.allocation input{width:auto}
-.editrow{display:flex;gap:8px;flex-wrap:wrap;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}.editrow input,.editrow select{min-width:0}
-.bar{height:8px;border-radius:4px;margin:3px 0}
-</style>
-  <div id="view"></div>
-</main>
-<footer>Household Hub v4 · Data stays on this device. Back up from Settings.</footer>
-
-<style>
-dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:0;width:min(520px,94vw)}dialog::backdrop{background:rgba(0,0,0,.6)}
-dialog .dh{padding:16px 20px;border-bottom:1px solid var(--line);font-weight:700}dialog .db{padding:16px 20px}dialog .db textarea{width:100%;min-height:140px;font:12px ui-monospace,monospace}
-dialog .df{padding:12px 20px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}
-#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;padding:10px 18px;border-radius:999px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}#toast.show{opacity:1}
-#print{display:none}
-@media print{body.printing>*:not(#print){display:none!important}body.printing #print{display:block;color:#000;background:#fff;padding:20px}#print table{border-collapse:collapse;width:100%}#print td,#print th{border-bottom:1px solid #ccc;padding:8px;text-align:left;color:#000}}
-</style>
-<dialog id="dlg"><div class="dh" id="dlgT"></div><div class="db" id="dlgB"></div><div class="df"><button id="dlgNo">Cancel</button><button class="primary" id="dlgYes">OK</button></div></dialog>
-<div id="toast" role="status"></div>
-<div id="print"></div>
-<input type="file" id="jsonfile" accept=".json,application/json" hidden><input type="file" id="csvfile" accept=".csv,text/csv" hidden>
-
-<script>
-'use strict';
-const KEY='household-hub-v1';
-const $=id=>document.getElementById(id);
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money=c=>new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR'}).format((c||0)/100);
-const toCents=v=>Math.round(Number(String(v).replace(/[€,\s]/g,''))*100);
-const pad=n=>String(n).padStart(2,'0');
-const MONTHS=Array.from({length:12},(_,i)=>new Date(2027,i,1).toLocaleString('en',{month:'long'}));
-const today=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
-const thisMonth=()=>today().slice(0,7);
-const mk=(y,i)=>`${y}-${pad(i+1)}`;
-const monthName=k=>`${MONTHS[+k.slice(5,7)-1]} ${k.slice(0,4)}`;
-const uid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
-const KEYS=[];for(let y=2020;y<=2040;y++)for(let i=0;i<12;i++)KEYS.push(mk(y,i));
-const isInt=n=>Number.isSafeInteger(n)&&n>=0;
-
-/* ---------- data: defaults, migration from v1 (ChatGPT version), validation ---------- */
-function defaults(){
-  const y=Math.max(2027,new Date().getFullYear());
-  return {version:2,members:[{id:uid(),name:'Kawta'},{id:uid(),name:'Patrick'}],
-    billTypes:[{id:'bins',name:'Bins',def:795,split:'each',start:`${y}-01`,end:''},{id:'esb',name:'ESB',def:0,split:'shared',start:`${y}-01`,end:''}],
-    bills:{},payments:[],opening:{},activity:[],dueDay:15,light:false};
-}
-function migrateV1(x){
-  if(!Array.isArray(x.members)||!x.members.length)throw Error('No members in backup');
-  const n=x.members.length,members=x.members.map((name,i)=>({id:'m'+(i+1),name:String(name)}));
-  const idOf=Object.fromEntries(members.map(m=>[m.name,m.id]));
-  const start=`${Number.isInteger(x.start)?x.start:2027}-01`;
-  const bills={};
-  for(const[k,b]of Object.entries(x.bills||{}))bills[k]={amounts:{bins:+b.bin||0,esb:(+b.esb||0)*n},notes:String(b.notes||'')}; // old ESB was per person → store the full bill, split equally
-  const opening={};for(const[name,o]of Object.entries(x.opening||{}))if(idOf[name])opening[idOf[name]]=o;
-  const payments=(x.payments||[]).map(p=>{
-    if(!idOf[p.member]){const m={id:'m'+(members.length+1),name:String(p.member)};members.push(m);idOf[m.name]=m.id}
-    return {...p,member:idOf[p.member],targets:p.targets||[],note:p.note||''};
-  });
-  return sanitize({version:2,members,billTypes:[{id:'bins',name:'Bins',def:+x.bin||0,split:'each',start,end:''},{id:'esb',name:'ESB',def:0,split:'shared',start,end:''}],
-    bills,payments,opening,activity:x.activity||[],dueDay:x.dueDay||15,light:!!x.light});
-}
-function sanitize(x){
-  if(!x||typeof x!=='object')throw Error('Not a backup');
-  if(!Array.isArray(x.members)||!x.members.length||!x.members.every(m=>m&&typeof m.id==='string'&&typeof m.name==='string'))throw Error('Members are invalid');
-  if(!Array.isArray(x.billTypes)||!x.billTypes.every(t=>t&&typeof t.id==='string'&&typeof t.name==='string'&&isInt(t.def)&&['each','shared'].includes(t.split)))throw Error('Bills are invalid');
-  if(!x.bills||typeof x.bills!=='object')throw Error('Monthly bills are invalid');
-  for(const b of Object.values(x.bills)){b.amounts ||= {};b.notes=String(b.notes||'');if(!Object.values(b.amounts).every(isInt))throw Error('A bill amount is invalid')}
-  if(!Array.isArray(x.payments)||!x.payments.every(p=>p&&isInt(p.amount)&&typeof p.id==='string'&&typeof p.member==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(p.date)))throw Error('Payments are invalid');
-  x.payments.forEach(p=>{p.mode ||= 'month';p.month ||= p.date.slice(0,7);p.targets=Array.isArray(p.targets)?p.targets:[];p.note=String(p.note||'')});
-  x.billTypes.forEach(t=>{t.start ||= '2020-01';t.end ||= ''});
-  x.opening=x.opening&&typeof x.opening==='object'?x.opening:{};x.activity=Array.isArray(x.activity)?x.activity:[];
-  x.dueDay=Math.min(28,Math.max(1,+x.dueDay||15));x.light=!!x.light;x.version=2;
-  return x;
-}
-function fromAny(x){return x&&x.version===2?sanitize(x):migrateV1(x)}
-
-let s,upgraded=false;
-try{const raw=localStorage.getItem(KEY);if(raw){const x=JSON.parse(raw);upgraded=x.version!==2;s=fromAny(x)}}
-catch(e){try{localStorage.setItem(KEY+'-unreadable',localStorage.getItem(KEY)||'')}catch(_){}}
-s ||= defaults();
-if(upgraded)s.activity.push({date:new Date().toISOString(),action:'Upgraded data to Household Hub v4'});
-function save(){try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){toast('Could not save in this browser. Export a backup now.')}}
-function log(action){s.activity.push({date:new Date().toISOString(),action});if(s.activity.length>500)s.activity.splice(0,s.activity.length-500)}
-function commit(action){if(action)log(action);save();render()}
-
-/* ---------- calculations (all in cents) ---------- */
-let memo={};
-const member=id=>s.members.find(m=>m.id===id);
-const mName=id=>member(id)?.name??'(removed)';
-const activeIn=(m,k)=>(!m.from||k>=m.from)&&(!m.to||k<=m.to);
-function amount(t,k){const o=s.bills[k]?.amounts?.[t.id];if(o!=null)return o;return k>=t.start&&(!t.end||k<=t.end)?t.def:0}
-function typeCharge(t,k,m){
-  const a=amount(t,k);if(!a||!activeIn(m,k))return 0;
-  if(t.split==='each')return a;
-  const act=s.members.filter(x=>activeIn(x,k)),i=act.indexOf(m),base=Math.floor(a/act.length);
-  return base+(i<a-base*act.length?1:0); // spread leftover cents so shares add up exactly
-}
-function memberCharge(k,m){const c=k+'|'+m.id;return memo[c]??=s.billTypes.reduce((a,t)=>a+typeCharge(t,k,m),0)+(s.opening[m.id]?.[k]||0)}
-const householdTotal=k=>s.members.reduce((a,m)=>a+memberCharge(k,m),0);
-const deadline=k=>`${k}-${pad(s.dueDay)}`;
-function ledger(m){
-  if(memo['L'+m.id])return memo['L'+m.id];
-  const map={},details={},now=thisMonth(),dueKeys=KEYS.filter(k=>k<=now);let credits=0;
-  for(const p of s.payments.filter(p=>p.member===m.id).sort((a,b)=>a.date.localeCompare(b.date))){
-    let left=p.amount;
-    const first=p.mode==='auto'?[]:p.mode==='selected'?[...p.targets].sort():[p.month];
-    for(const k of [...first,...dueKeys]){ // chosen months first; anything left over goes to the oldest debt
-      if(!left)break;const n=Math.min(left,Math.max(0,memberCharge(k,m)-(map[k]||0)));
-      if(n){map[k]=(map[k]||0)+n;(details[p.id]||=[]).push([k,n]);left-=n}
+{
+  "version": 2,
+  "members": [
+    {
+      "id": "me",
+      "name": "Justin",
+      "me": true
+    },
+    {
+      "id": "kawta",
+      "name": "Kawta"
+    },
+    {
+      "id": "patrick",
+      "name": "Patrick"
     }
-    if(left){credits+=left;(details[p.id]||=[]).push(['Credit',left])}
-  }
-  return memo['L'+m.id]={map,credits,details};
+  ],
+  "billTypes": [
+    {
+      "id": "internet",
+      "name": "Internet",
+      "def": 1800,
+      "split": "each",
+      "start": "2026-01",
+      "end": "2026-08"
+    },
+    {
+      "id": "bins",
+      "name": "Bins",
+      "def": 795,
+      "split": "each",
+      "start": "2026-01",
+      "end": ""
+    },
+    {
+      "id": "esb",
+      "name": "ESB",
+      "def": 0,
+      "split": "shared",
+      "start": "2026-01",
+      "end": ""
+    }
+  ],
+  "bills": {
+    "2026-01": {
+      "amounts": {
+        "internet": 1800,
+        "bins": 635,
+        "esb": 30748
+      },
+      "notes": ""
+    },
+    "2026-02": {
+      "amounts": {
+        "internet": 1800,
+        "bins": 635,
+        "esb": 0
+      },
+      "notes": ""
+    },
+    "2026-03": {
+      "amounts": {
+        "internet": 1800,
+        "bins": 635,
+        "esb": 29600
+      },
+      "notes": ""
+    },
+    "2026-04": {
+      "amounts": {
+        "internet": 1800,
+        "bins": 710,
+        "esb": 0
+      },
+      "notes": "Bins Increase"
+    },
+    "2026-05": {
+      "amounts": {
+        "internet": 1800,
+        "bins": 710,
+        "esb": 29636
+      },
+      "notes": ""
+    },
+    "2026-06": {
+      "amounts": {
+        "internet": 1800,
+        "bins": 710,
+        "esb": 0
+      },
+      "notes": ""
+    },
+    "2026-07": {
+      "amounts": {
+        "internet": 1800,
+        "bins": 710,
+        "esb": 24115
+      },
+      "notes": ""
+    },
+    "2026-08": {
+      "amounts": {
+        "internet": 1166,
+        "bins": 710,
+        "esb": 0
+      },
+      "notes": ""
+    },
+    "2026-09": {
+      "amounts": {
+        "internet": 0,
+        "bins": 710,
+        "esb": 20385
+      },
+      "notes": "Internet removed"
+    },
+    "2026-10": {
+      "amounts": {
+        "internet": 0,
+        "bins": 795,
+        "esb": 0
+      },
+      "notes": "Bins increase"
+    },
+    "2026-11": {
+      "amounts": {
+        "internet": 0,
+        "bins": 795,
+        "esb": 26393
+      },
+      "notes": ""
+    },
+    "2026-12": {
+      "amounts": {
+        "internet": 0,
+        "bins": 795,
+        "esb": 0
+      },
+      "notes": ""
+    }
+  },
+  "payments": [
+    {
+      "id": "pre-kawta",
+      "member": "kawta",
+      "month": "2026-05",
+      "mode": "selected",
+      "targets": [
+        "2026-01",
+        "2026-02",
+        "2026-03",
+        "2026-04",
+        "2026-05"
+      ],
+      "amount": 42320,
+      "date": "2026-05-31",
+      "note": "January to May 2026, paid before the Payment Log started (from the Bills 2026 sheet)"
+    },
+    {
+      "id": "pre-patrick",
+      "member": "patrick",
+      "month": "2026-05",
+      "mode": "selected",
+      "targets": [
+        "2026-01",
+        "2026-02",
+        "2026-03",
+        "2026-04",
+        "2026-05"
+      ],
+      "amount": 42320,
+      "date": "2026-05-31",
+      "note": "January to May 2026, paid before the Payment Log started (from the Bills 2026 sheet)"
+    },
+    {
+      "id": "log-1",
+      "member": "kawta",
+      "month": "2026-08",
+      "mode": "selected",
+      "targets": [
+        "2026-08"
+      ],
+      "amount": 15400,
+      "date": "2026-08-12",
+      "note": "Revolut \u00b7 3 Months Paid"
+    },
+    {
+      "id": "log-2",
+      "member": "patrick",
+      "month": "2026-06",
+      "mode": "selected",
+      "targets": [
+        "2026-06"
+      ],
+      "amount": 10000,
+      "date": "2026-09-09",
+      "note": "Revolut \u00b7 Covered June and partial of July"
+    },
+    {
+      "id": "log-3",
+      "member": "kawta",
+      "month": "2026-09",
+      "mode": "selected",
+      "targets": [
+        "2026-09"
+      ],
+      "amount": 7500,
+      "date": "2026-09-18",
+      "note": "Revolut \u00b7 ESB & Bins Covered"
+    },
+    {
+      "id": "log-4",
+      "member": "patrick",
+      "month": "2026-08",
+      "mode": "selected",
+      "targets": [
+        "2026-08"
+      ],
+      "amount": 10000,
+      "date": "2026-10-06",
+      "note": "Revolut"
+    },
+    {
+      "id": "log-5",
+      "member": "patrick",
+      "month": "2026-09",
+      "mode": "selected",
+      "targets": [
+        "2026-09"
+      ],
+      "amount": 3500,
+      "date": "2026-11-03",
+      "note": "Revolut \u00b7 August/September/November (Partial Nov)"
+    },
+    {
+      "id": "log-6",
+      "member": "kawta",
+      "month": "2026-11",
+      "mode": "selected",
+      "targets": [
+        "2026-11"
+      ],
+      "amount": 10400,
+      "date": "2026-11-19",
+      "note": "Revolut \u00b7 Paid Full"
+    },
+    {
+      "id": "log-7",
+      "member": "patrick",
+      "month": "2026-11",
+      "mode": "selected",
+      "targets": [
+        "2026-11"
+      ],
+      "amount": 10200,
+      "date": "2026-12-08",
+      "note": "Revolut \u00b7 Nov & December paid"
+    }
+  ],
+  "opening": {},
+  "activity": [
+    {
+      "date": "2026-12-09T22:10:00.000Z",
+      "action": "Imported 2026 from Google Sheets (Bills 2026 + Payment Log)"
+    }
+  ],
+  "dueDay": 15,
+  "light": false
 }
-const paidFor=(k,m)=>ledger(m).map[k]||0;
-const owedFor=(k,m)=>Math.max(0,memberCharge(k,m)-paidFor(k,m));
-function debts(m){const now=thisMonth(),t=today();return KEYS.filter(k=>k<=now).map(k=>({k,n:owedFor(k,m),days:Math.floor((new Date(t)-new Date(deadline(k)))/864e5)})).filter(x=>x.n>0)}
-const outstanding=m=>debts(m).reduce((a,x)=>a+x.n,0);
-function status(k,m){
-  const c=memberCharge(k,m);if(!c)return'none';if(paidFor(k,m)>=c)return'paid';
-  if(k>thisMonth())return'upcoming';return deadline(k)<today()?'overdue':'owed';
-}
-const chip=(k,m)=>{const st=status(k,m),lbl={none:'—',paid:'✓ Paid',upcoming:'Upcoming',owed:'Owed',overdue:'Overdue'}[st];
-  return st==='owed'||st==='overdue'?`<button class="chip ${st}" data-settle="${m.id}|${k}" title="Record ${money(owedFor(k,m))} from ${esc(m.name)}">✗ ${lbl}</button>`:`<span class="chip ${st}">${lbl}</span>`};
-
-/* ---------- UI helpers ---------- */
-function toast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>el.classList.remove('show'),2200)}
-function ask(title,body,ok='OK',cancel=true){return new Promise(res=>{const d=$('dlg');$('dlgT').textContent=title;$('dlgB').innerHTML=body;$('dlgYes').textContent=ok;$('dlgNo').hidden=!cancel;
-  $('dlgYes').onclick=()=>{d.close();res(true)};$('dlgNo').onclick=()=>{d.close();res(false)};d.oncancel=()=>res(false);d.showModal()})}
-async function copyText(text,what){try{await navigator.clipboard.writeText(text);toast(what+' copied')}catch(e){ask(what,`<p class="muted">Select all and copy:</p><textarea readonly>${esc(text)}</textarea>`,'Done',false);setTimeout(()=>$('dlgB').querySelector('textarea')?.select(),50)}}
-function download(name,data,type){try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(e){toast('Download blocked here: use Copy instead')}}
-function printDoc(title,body){$('print').innerHTML=`<h1>Household Hub</h1><h2>${esc(title)}</h2><p>Generated ${today()}</p>${body}`;document.body.classList.add('printing');
-  try{window.print()}catch(e){toast('Printing is not available here')}setTimeout(()=>document.body.classList.remove('printing'),800)}
-const card=(t,v,sub,cls='')=>`<div class="card ${cls}"><small>${t}</small><div class="amount">${v}</div><small>${sub}</small></div>`;
-const reminder=m=>{const d=debts(m);return d.length?`Hi ${m.name}, your household bills outstanding are ${money(outstanding(m))}: ${d.map(x=>monthName(x.k)+' ('+money(x.n)+')').join(', ')}. Thanks!`:`Hi ${m.name}, you're all paid up on household bills. Thanks!`};
-
-/* ---------- views ---------- */
-const TABS=[['dashboard','⌂','Dashboard'],['bills','▤','Bills'],['payments','€','Payments'],['members','♙','Members'],['outstanding','◷','Outstanding'],['analytics','▥','Analytics'],['calendar','▦','Calendar'],['activity','↺','Activity'],['setup','⚙','Settings']];
-let tab=TABS.some(t=>t[0]===location.hash.slice(1))?location.hash.slice(1):'dashboard';
-let year=Math.min(2040,Math.max(new Date().getFullYear(),Math.min(2040,...s.billTypes.map(t=>+t.start.slice(0,4)||2020)))),payFor=null; // open on the first year bills start, if that's in the future
-
-function billsTable(){
-  const now=thisMonth(),ms=s.members;
-  const typeHead=s.billTypes.map(t=>`<th>${esc(t.name)}<br><small>${t.split==='each'?'per person':'whole bill, split'}</small></th>`).join('');
-  let h=`<div class="scroll"><table><thead><tr><th>Month</th>${typeHead}<th>Household total</th>${ms.map(m=>`<th>${esc(m.name)}<br><small>left to pay</small></th>`).join('')}<th>Notes</th></tr></thead><tbody>`;
-  for(let i=0;i<12;i++){const k=mk(year,i);
-    h+=`<tr class="${k>now?'future':k===now?'now':''}"><td><b>${MONTHS[i]}</b><br><small>due ${deadline(k).slice(8)}/${k.slice(5)}</small></td>`
-      +s.billTypes.map(t=>`<td><input class="amt" type="number" min="0" step="0.01" inputmode="decimal" aria-label="${esc(t.name)} ${MONTHS[i]}" data-k="${k}" data-t="${t.id}" value="${(amount(t,k)/100).toFixed(2)}"></td>`).join('')
-      +`<td>${money(householdTotal(k))}</td>`
-      +ms.map(m=>`<td>${memberCharge(k,m)?money(owedFor(k,m)):''}${chip(k,m)}</td>`).join('')
-      +`<td><input class="note" data-note="${k}" aria-label="Notes ${MONTHS[i]}" value="${esc(s.bills[k]?.notes||'')}"></td></tr>`;
-  }
-  const yk=KEYS.filter(k=>k.startsWith(year+'-'));
-  h+=`</tbody><tfoot><tr><td>Total ${year}</td>${s.billTypes.map(t=>`<td>${money(yk.reduce((a,k)=>a+amount(t,k),0))}</td>`).join('')}<td>${money(yk.reduce((a,k)=>a+householdTotal(k),0))}</td>${ms.map(m=>`<td>${money(yk.reduce((a,k)=>a+owedFor(k,m),0))}</td>`).join('')}<td></td></tr></tfoot></table></div>`;
-  return h;
-}
-
-const V={
-dashboard(){
-  const out=s.members.reduce((a,m)=>a+outstanding(m),0),yk=KEYS.filter(k=>k.startsWith(year+'-'));
-  const next=KEYS.find(k=>k>=thisMonth()&&s.members.some(m=>owedFor(k,m)>0));
-  return `<div class="banner"><h2>Household finances, simplified.</h2><p>Track bills, late payments and outstanding balances.</p></div>
-  <h1>Dashboard <small>${year}</small></h1>
-  <div class="grid">${card('Outstanding now',money(out),'All years, due up to today',out?'no':'ok')}
-  ${card('Charges in '+year,money(yk.reduce((a,k)=>a+householdTotal(k),0)),'Everyone combined')}
-  ${card('Received in '+year,money(s.payments.filter(p=>p.date.startsWith(year+'-')).reduce((a,p)=>a+p.amount,0)),'By payment date')}
-  ${card('Next due',next?money(s.members.reduce((a,m)=>a+owedFor(next,m),0)):'—',next?`${monthName(next)} · by ${deadline(next).split('-').reverse().join('/')}`:'Nothing outstanding')}</div>
-  <h2>Household members</h2><div class="grid">${s.members.map(m=>{const o=outstanding(m),c=ledger(m).credits;return `<div class="card ${o?'no':'ok'}"><h3>${esc(m.name)}${m.to?` <small>(moved out ${monthName(m.to)})</small>`:''}</h3><div class="amount ${o?'bad':'good'}">${money(o)}</div>
-    <p class="muted">${o?debts(m).some(x=>x.days>0)?'Overdue':'Outstanding':c?'In credit: '+money(c):'Up to date'}</p>
-    <div class="toolbar" style="margin:0"><button class="sm primary" data-payfor="${m.id}">Record payment</button><button class="sm" data-remind="${m.id}">Copy reminder</button></div></div>`}).join('')}</div>
-  <div class="card"><h2>Monthly bills · ${year}</h2><small>Gold amounts are editable. Click ✗ Owed to record a payment for that month.</small>${billsTable()}</div>`;
-},
-bills(){return `<h1>Bills <small>${year}</small></h1><div class="card"><p class="muted">Gold amounts are editable: type a month's actual bill. "Per person" bills are charged to each member in full; "whole bill" amounts are split equally between whoever lived there that month. Add or rename bills in Settings.</p>${billsTable()}
-  <div class="toolbar" style="margin-top:14px"><button class="sm" data-fill="${year}">Reset ${year} to default amounts</button></div></div>`},
-payments(){
-  const sel=payFor&&member(payFor)?payFor:s.members[0].id;
-  const rows=s.payments.filter(p=>p.date.startsWith(year+'-')||(p.mode!=='auto'&&[p.month,...p.targets].some(k=>k?.startsWith(year+'-')))).sort((a,b)=>b.date.localeCompare(a.date));
-  return `<h1>Payments <small>${year}</small></h1><div class="card"><h2>Record payment</h2><form id="pay" class="row">
-  <label>Member<select name="member">${s.members.map(m=>`<option value="${m.id}" ${m.id===sel?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
-  <label>Apply to<select name="mode" id="mode"><option value="auto">Oldest outstanding first</option><option value="selected">Specific months</option></select></label>
-  <label>Amount (€)<input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required style="width:120px"></label>
-  <label>Payment date<input name="date" type="date" value="${today()}" max="${today()}" required></label>
-  <label style="flex:1;min-width:160px">Note<input name="note" placeholder="e.g. Revolut"></label>
-  <button class="primary">Record</button>
-  <div id="targets" class="allocation" hidden></div>
-  <p class="muted" style="margin:0;width:100%" id="payhint"></p></form></div>
-  <div class="card"><h2>Payment history</h2><div class="scroll"><table><thead><tr><th>Date</th><th>Member</th><th>Applied to</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody>
-  ${rows.map(p=>{const m=member(p.member);return `<tr><td>${esc(p.date)}</td><td>${esc(mName(p.member))}</td><td>${m?(ledger(m).details[p.id]||[]).map(([k,n])=>(k==='Credit'?'Credit':monthName(k))+' · '+money(n)).join('<br>'):''}</td><td>${money(p.amount)}</td><td>${esc(p.note)}</td><td><button class="sm" data-receipt="${esc(p.id)}">Receipt</button> <button class="sm danger" data-delete="${esc(p.id)}">Delete</button></td></tr>`}).join('')||`<tr><td colspan="6" class="muted">No payments in ${year} yet.</td></tr>`}
-  </tbody></table></div></div>`;
-},
-members(){return `<h1>Members</h1>${s.members.map(m=>{const op=Object.entries(s.opening[m.id]||{}).filter(([,v])=>v);return `<section class="card"><h2>${esc(m.name)}</h2>
-  <div class="grid">${card('Outstanding',money(outstanding(m)),'Due up to today',outstanding(m)?'no':'ok')}${card('Received',money(s.payments.filter(p=>p.member===m.id).reduce((a,p)=>a+p.amount,0)),'All time')}${card('Credit',money(ledger(m).credits),'Applied automatically to new charges')}</div>
-  ${debtTable(m)}<div class="toolbar" style="margin-top:12px"><button class="sm" data-remind="${m.id}">Copy reminder</button><button class="sm" data-statement="${m.id}">Print / save statement</button><button class="sm primary" data-payfor="${m.id}">Record payment</button></div>
-  <h3 style="margin-top:12px">Opening balance</h3><p class="muted">Money owed from before you started using Household Hub.</p>
-  <form class="row" data-opening="${m.id}"><label>Month<input name="month" type="month" min="2020-01" max="2040-12" required></label><label>Amount (€)<input name="amount" type="number" min="0" step="0.01" required></label><button>Set</button></form>
-  ${op.length?`<p class="muted" style="margin-top:10px">${op.map(([k,v])=>`${monthName(k)}: ${money(v)} <button class="sm danger" data-rmopen="${m.id}|${k}">✕</button>`).join(' · ')}</p>`:''}</section>`}).join('')}`},
-outstanding(){return `<h1>Outstanding</h1>${s.members.map(m=>{const d=debts(m),b=[['Not yet late',x=>x.days<=0],['1–30 days late',x=>x.days>0&&x.days<=30],['31–60 days late',x=>x.days>30&&x.days<=60],['60+ days late',x=>x.days>60]];
-  return `<section class="card"><h2>${esc(m.name)} · ${money(outstanding(m))}</h2><div class="grid">${b.map(([n,f])=>{const v=d.filter(f).reduce((a,x)=>a+x.n,0);return card(n,money(v),'',v?'no':'ok')}).join('')}</div>${debtTable(m)}</section>`}).join('')}`},
-analytics(){const yk=KEYS.filter(k=>k.startsWith(year+'-'));const max=Math.max(1,...yk.map(k=>Math.max(householdTotal(k),s.payments.filter(p=>p.date.startsWith(k)).reduce((a,p)=>a+p.amount,0))));
-  return `<h1>Analytics <small>${year}</small></h1><div class="grid">${s.billTypes.map(t=>card(t.name,money(yk.reduce((a,k)=>a+s.members.reduce((v,m)=>v+typeCharge(t,k,m),0),0)),'Charged in '+year)).join('')}</div>
-  <div class="card"><h2>Billed vs received</h2><small><span style="color:var(--accent)">■</span> billed (by bill month) · <span style="color:var(--good)">■</span> received (by payment date)</small>
-  ${yk.map((k,i)=>{const a=householdTotal(k),r=s.payments.filter(p=>p.date.startsWith(k)).reduce((v,p)=>v+p.amount,0);return `<p style="margin:16px 0 4px">${MONTHS[i]} · ${money(a)} billed / ${money(r)} received</p><div class="bar" style="background:var(--accent);width:${a/max*100}%"></div><div class="bar" style="background:var(--good);width:${r/max*100}%"></div>`}).join('')}</div>`},
-calendar(){return `<h1>Calendar <small>${year}</small></h1><div class="grid">${MONTHS.map((n,i)=>{const k=mk(year,i);return `<div class="card"><h3>${n}</h3><p class="muted">Due ${deadline(k).split('-').reverse().join('/')}</p>${s.members.map(m=>memberCharge(k,m)?`<p>${esc(m.name)}: ${money(owedFor(k,m))}${chip(k,m)}</p>`:'').join('')}${s.payments.filter(p=>p.date.startsWith(k)).map(p=>`<small>${esc(p.date)} · ${esc(mName(p.member))} · ${money(p.amount)}</small><br>`).join('')}</div>`}).join('')}</div>`},
-activity(){return `<h1>Activity</h1><div class="card">${s.activity.slice().reverse().map(x=>`<p><small>${esc(new Date(x.date).toLocaleString('en-IE'))}</small> · ${esc(x.action)}</p>`).join('')||'<p class="muted">No activity recorded yet.</p>'}</div>`},
-setup(){return `<h1>Settings</h1>
-  <div class="card"><h2>Household members</h2><p class="muted">Set a moved-in or moved-out month so people are only charged while living there.</p>
-  ${s.members.map(m=>`<div class="editrow"><label>Name<input data-mf="name" data-id="${m.id}" value="${esc(m.name)}"></label><label>Moved in<input type="month" data-mf="from" data-id="${m.id}" value="${m.from||''}"></label><label>Moved out<input type="month" data-mf="to" data-id="${m.id}" value="${m.to||''}"></label><button class="sm danger" data-rmmember="${m.id}">Remove</button></div>`).join('')}
-  <div class="toolbar" style="margin-top:12px"><button class="sm" id="addMember">+ Add member</button></div></div>
-  <div class="card"><h2>Bills</h2><p class="muted">The default amount fills every month from the start month, unless you've typed a different amount for that month.</p>
-  ${s.billTypes.map(t=>`<div class="editrow"><label>Name<input data-bf="name" data-id="${t.id}" value="${esc(t.name)}"></label><label>Default (€)<input type="number" min="0" step="0.01" style="width:110px" data-bf="def" data-id="${t.id}" value="${(t.def/100).toFixed(2)}"></label>
-    <label>Charged as<select data-bf="split" data-id="${t.id}"><option value="each" ${t.split==='each'?'selected':''}>Per person</option><option value="shared" ${t.split==='shared'?'selected':''}>Whole bill, split equally</option></select></label>
-    <label>Starts<input type="month" data-bf="start" data-id="${t.id}" value="${t.start}"></label><label>Ends<input type="month" data-bf="end" data-id="${t.id}" value="${t.end||''}"></label><button class="sm danger" data-rmbill="${t.id}">Remove</button></div>`).join('')}
-  <div class="toolbar" style="margin-top:12px"><button class="sm" id="addBill">+ Add bill</button></div></div>
-  <div class="card"><h2>Due date</h2><form class="row" id="dueform"><label>Bills are due on day (1–28)<input name="dueDay" type="number" min="1" max="28" value="${s.dueDay}" required></label><button class="primary">Save</button></form></div>
-  <div class="card"><h2>Data</h2><p class="muted">Everything lives in this browser only. Clearing browser data deletes it, so back up regularly. Use a backup to move data to another device.</p>
-  <div class="toolbar"><button id="backup">⬇ Download backup</button><button id="copybackup">📋 Copy backup</button><button id="restore">⬆ Restore from file</button><button id="pasterestore">Restore from pasted text</button></div>
-  <div class="toolbar"><button id="csv">Export ${year} CSV</button><button id="importcsv">Import monthly CSV</button></div>
-  <p class="muted">CSV import columns: <code>Month</code> (YYYY-MM), one column per bill name (${s.billTypes.map(t=>esc(t.name)).join(', ')}), optional <code>Notes</code>.</p></div>`}
-};
-function debtTable(m){const d=debts(m);return d.length?`<div class="scroll"><table><thead><tr><th>Month</th><th>Due date</th><th>Balance</th><th>Status</th></tr></thead><tbody>${d.map(x=>`<tr><td>${monthName(x.k)}</td><td>${deadline(x.k).split('-').reverse().join('/')}</td><td>${money(x.n)}</td><td class="${x.days>0?'bad':''}">${x.days>0?x.days+' days overdue':'Not yet late'}</td></tr>`).join('')}</tbody></table></div>`:'<p class="good">Nothing outstanding. ✓</p>'}
-
-function render(){
-  memo={};document.body.classList.toggle('light',s.light);
-  $('year').innerHTML=Array.from({length:21},(_,i)=>2020+i).map(y=>`<option ${y===year?'selected':''}>${y}</option>`).join('');
-  $('asof').textContent='Today: '+today().split('-').reverse().join('/');
-  $('nav').innerHTML=TABS.map(([id,ic,n])=>`<button class="${tab===id?'active':''}" data-tab="${id}">${ic}&nbsp; ${n}</button>`).join('');
-  $('view').innerHTML=V[tab]();
-  if(tab==='payments')updatePay();
-}
-function updatePay(){
-  const f=$('pay');if(!f)return;const m=member(f.member.value),sel=f.mode.value==='selected',box=$('targets');
-  box.hidden=!sel;
-  if(sel){const was=new Set([...box.querySelectorAll('input:checked')].map(x=>x.value));
-    box.innerHTML=MONTHS.map((n,i)=>{const k=mk(year,i),o=owedFor(k,m);return memberCharge(k,m)?`<label><input type="checkbox" name="target" value="${k}" ${was.has(k)?'checked':''}>${n} · ${o?money(o)+' owed':'paid'}</label>`:''}).join('')||'<small>No charges this year. Change the year above.</small>'}
-  $('payhint').innerHTML=`${esc(m.name)} owes ${money(outstanding(m))} now${ledger(m).credits?` · ${money(ledger(m).credits)} credit`:''}. <button type="button" class="sm" id="fillAll">Fill total</button>`;
-}
-
-/* ---------- events ---------- */
-document.addEventListener('click',async e=>{
-  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.tab){tab=d.tab;history.replaceState(null,'','#'+tab);render();scrollTo(0,0);return}
-  if(d.payfor){payFor=d.payfor;tab='payments';history.replaceState(null,'','#payments');render();return}
-  if(d.settle){const[id,k]=d.settle.split('|'),m=member(id),o=owedFor(k,m);
-    if(await ask('Record payment?',`<p>${esc(m.name)} paid <b>${money(o)}</b> for ${monthName(k)}, today.</p>`,'Record')){s.payments.push({id:uid(),member:id,month:k,mode:'selected',targets:[k],amount:o,date:today(),note:'Marked as paid'});commit(`${m.name} paid ${money(o)} for ${monthName(k)}`);toast('Payment recorded')}return}
-  if(d.remind){copyText(reminder(member(d.remind)),'Reminder');return}
-  if(d.delete){const p=s.payments.find(p=>p.id===d.delete);if(p&&await ask('Delete payment?',`<p>${money(p.amount)} from ${esc(mName(p.member))} on ${esc(p.date)}. Balances will be recalculated.</p>`,'Delete')){s.payments=s.payments.filter(x=>x!==p);commit(`Deleted ${mName(p.member)}'s ${money(p.amount)} payment of ${p.date}`)}return}
-  if(d.receipt){const p=s.payments.find(p=>p.id===d.receipt),m=member(p.member);printDoc('Payment receipt',`<p>Received from ${esc(mName(p.member))} on ${esc(p.date)}</p><h2>${money(p.amount)}</h2>${p.note?`<p>${esc(p.note)}</p>`:''}<p>Reference: ${esc(p.id)}</p>${m?(ledger(m).details[p.id]||[]).map(([k,n])=>`<p>${k==='Credit'?'Credit':monthName(k)}: ${money(n)}</p>`).join(''):''}`);return}
-  if(d.statement){const m=member(d.statement);printDoc('Account statement: '+m.name,`<p>Outstanding: ${money(outstanding(m))} · Credit: ${money(ledger(m).credits)}</p>${debtTable(m)}<h3>Payment history</h3><table><tr><th>Date</th><th>Amount</th><th>Note</th></tr>${s.payments.filter(p=>p.member===m.id).sort((a,b)=>a.date.localeCompare(b.date)).map(p=>`<tr><td>${esc(p.date)}</td><td>${money(p.amount)}</td><td>${esc(p.note)}</td></tr>`).join('')}</table>`);return}
-  if(d.rmopen){const[id,k]=d.rmopen.split('|');delete s.opening[id][k];commit(`Removed ${mName(id)}'s opening balance for ${monthName(k)}`);return}
-  if(d.fill){if(await ask(`Reset ${d.fill}?`,'<p>Every month this year goes back to the default bill amounts. Notes and payments are kept.</p>','Reset')){KEYS.filter(k=>k.startsWith(d.fill+'-')).forEach(k=>{if(s.bills[k])s.bills[k].amounts={}});commit(`Reset ${d.fill} bills to defaults`)}return}
-  if(d.rmmember){const m=member(d.rmmember);if(s.members.length<2)return toast('Keep at least one member');
-    if(s.payments.some(p=>p.member===m.id))return ask('Can\'t remove '+m.name,'<p>They have payments recorded. Set a <b>Moved out</b> month instead, so they stop being charged but their history stays.</p>','OK',false);
-    if(await ask('Remove '+m.name+'?','<p>Shared bills will be split between the remaining members.</p>','Remove')){s.members=s.members.filter(x=>x!==m);delete s.opening[m.id];commit('Removed member '+m.name)}return}
-  if(d.rmbill){const t=s.billTypes.find(x=>x.id===d.rmbill);if(await ask('Remove '+t.name+'?',`<p>This removes ${esc(t.name)} from every month, so balances will change. To stop it from a certain month instead, set an <b>Ends</b> month.</p>`,'Remove')){s.billTypes=s.billTypes.filter(x=>x!==t);Object.values(s.bills).forEach(b=>delete b.amounts[t.id]);commit('Removed bill '+t.name)}return}
-  if(b.id==='addMember'){s.members.push({id:uid(),name:'New member',from:thisMonth()});commit('Added a member');return}
-  if(b.id==='addBill'){s.billTypes.push({id:uid(),name:'New bill',def:0,split:'shared',start:thisMonth(),end:''});commit('Added a bill');return}
-  if(b.id==='fillAll'){const f=$('pay'),m=member(f.member.value);f.mode.value='auto';f.amount.value=(outstanding(m)/100).toFixed(2);updatePay();return}
-  if(b.id==='backup')return download(`household-backup-${today()}.json`,JSON.stringify(s,null,2),'application/json');
-  if(b.id==='copybackup')return copyText(JSON.stringify(s),'Backup');
-  if(b.id==='restore')return $('jsonfile').click();
-  if(b.id==='pasterestore'){if(await ask('Restore from text','<p class="muted">Paste a backup from Household Hub (old or new version).</p><textarea id="pasted"></textarea>','Restore'))restore($('pasted').value);return}
-  if(b.id==='importcsv')return $('csvfile').click();
-  if(b.id==='csv'){const yk=KEYS.filter(k=>k.startsWith(year+'-'));const rows=[['Month',...s.billTypes.map(t=>t.name),...s.members.flatMap(m=>[m.name+' charge',m.name+' paid',m.name+' balance']),'Notes'],
-      ...yk.map(k=>[k,...s.billTypes.map(t=>amount(t,k)/100),...s.members.flatMap(m=>[memberCharge(k,m)/100,paidFor(k,m)/100,owedFor(k,m)/100]),s.bills[k]?.notes||''])];
-    return download(`household-${year}.csv`,rows.map(r=>r.map(x=>'"'+String(x).replace(/^[=+@-](?=\D)/,"'$&").replace(/"/g,'""')+'"').join(',')).join('\n'),'text/csv')}
-});
-$('view').addEventListener('change',e=>{
-  const i=e.target,d=i.dataset;
-  if(d.k&&d.t){const v=toCents(i.value);if(!isInt(v))return toast('Enter a valid amount');const b=s.bills[d.k] ||= {amounts:{},notes:''};b.amounts[d.t]=v;commit(`${s.billTypes.find(t=>t.id===d.t).name} for ${monthName(d.k)} set to ${money(v)}`);return}
-  if(d.note){const b=s.bills[d.note] ||= {amounts:{},notes:''};b.notes=i.value;save();return}
-  if(d.mf){const m=member(d.id);m[d.mf]=i.value.trim();if(!m.name)m.name='Member';if(m.from&&m.to&&m.to<m.from){m.to='';toast('Moved out must be after moved in')}commit(`Updated member ${m.name}`);return}
-  if(d.bf){const t=s.billTypes.find(x=>x.id===d.id);if(d.bf==='def'){const v=toCents(i.value);if(!isInt(v))return toast('Enter a valid amount');t.def=v}else t[d.bf]=i.value.trim();
-    if(!t.name)t.name='Bill';if(!t.start)t.start='2020-01';commit(`Updated bill ${t.name}`);return}
-  if(i.form?.id==='pay'){if(i.name==='member'||i.name==='mode')updatePay();
-    if(i.name==='target'){const m=member(i.form.member.value);i.form.amount.value=([...i.form.querySelectorAll('[name=target]:checked')].reduce((a,x)=>a+owedFor(x.value,m),0)/100).toFixed(2)}}
-});
-document.addEventListener('submit',e=>{
-  e.preventDefault();const f=e.target,x=Object.fromEntries(new FormData(f));
-  if(f.id==='pay'){const amt=toCents(x.amount),targets=new FormData(f).getAll('target').sort(),m=member(x.member);
-    if(!(amt>0))return toast('Enter an amount');if(x.mode==='selected'&&!targets.length)return toast('Tick at least one month');if(x.date>today())return toast("Payment date can't be in the future");
-    s.payments.push({id:uid(),member:m.id,month:x.date.slice(0,7),mode:x.mode,targets,amount:amt,date:x.date,note:x.note.trim()});payFor=m.id;commit(`${m.name} paid ${money(amt)}`);toast('Payment recorded')}
-  if(f.dataset.opening){const v=toCents(x.amount);if(!isInt(v)||!x.month)return toast('Enter a month and amount');(s.opening[f.dataset.opening] ||= {})[x.month]=v;commit(`Opening balance for ${mName(f.dataset.opening)}: ${money(v)} in ${monthName(x.month)}`)}
-  if(f.id==='dueform'){s.dueDay=Math.min(28,Math.max(1,+x.dueDay||15));commit('Due day set to '+s.dueDay);toast('Saved')}
-});
-async function restore(text){
-  let x;try{x=fromAny(JSON.parse(text))}catch(err){return ask('Invalid backup',`<p>${esc(err.message||'That file is not a Household Hub backup.')}</p>`,'OK',false)}
-  if(await ask('Replace all data?',`<p>This replaces everything in this browser with the backup (${x.members.length} members, ${x.payments.length} payments).</p>`,'Replace')){s=x;commit('Restored from backup');toast('Backup restored')}
-}
-$('jsonfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)restore(await f.text())};
-function parseCSV(t){const rows=[];let r=[],v='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(c==='"'){if(q&&t[i+1]==='"'){v+='"';i++}else q=!q}else if(!q&&(c===','||c==='\n')){r.push(v);v='';if(c==='\n'){rows.push(r);r=[]}}else if(c!=='\r'||q)v+=c}if(q)throw Error('Unclosed quote in CSV');if(v||r.length){r.push(v);rows.push(r)}return rows}
-$('csvfile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;
-  try{const rows=parseCSV((await file.text()).replace(/^﻿/,'')),head=rows.shift().map(x=>x.trim().toLowerCase()),mi=head.indexOf('month'),ni=head.indexOf('notes');
-    if(mi<0)throw Error('No "Month" column found');
-    const cols=s.billTypes.map(t=>[t,head.findIndex(h=>h===t.name.toLowerCase()||h.startsWith(t.name.toLowerCase()+' '))]).filter(([,i])=>i>=0);
-    if(!cols.length)throw Error('No bill columns matched. Expected: '+s.billTypes.map(t=>t.name).join(', '));
-    const changes={};for(const r of rows){const k=(r[mi]||'').trim();if(!/^20[234]\d-(0[1-9]|1[0-2])$/.test(k))continue;const amounts={};
-      for(const[t,i]of cols){if((r[i]??'').trim()==='')continue;const v=toCents(r[i]);if(!isInt(v))throw Error(`Bad amount for ${t.name} in ${k}`);amounts[t.id]=v}
-      changes[k]={amounts,notes:ni>=0?r[ni]||'':null}}
-    const n=Object.keys(changes).length;if(!n)throw Error('No rows with a YYYY-MM month found');
-    if(await ask('Import CSV?',`<p>Update ${n} month${n>1?'s':''} for ${cols.map(([t])=>esc(t.name)).join(', ')}. Payments aren't affected.</p>`,'Import')){
-      for(const[k,c]of Object.entries(changes)){const b=s.bills[k] ||= {amounts:{},notes:''};Object.assign(b.amounts,c.amounts);if(c.notes!=null)b.notes=c.notes}commit(`Imported ${n} months from CSV`)}
-  }catch(err){ask('Import failed',`<p>${esc(err.message)}</p>`,'OK',false)}};
-$('year').onchange=e=>{year=+e.target.value;render()};
-$('prev').onclick=()=>{year=Math.max(2020,year-1);render()};
-$('next').onclick=()=>{year=Math.min(2040,year+1);render()};
-$('theme').onclick=()=>{s.light=!s.light;save();render()};
-addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h)&&h!==tab){tab=h;render()}});
-if(upgraded)save();
-render();
-</script>
-</body>
-</html>
